@@ -72,3 +72,47 @@ Describe 'Get-ComputerInventory' {
         }
     }
 }
+
+Describe 'Get-ComputerInventory chassis' {
+    It 'classifies SMBIOS chassis type 3 (Desktop) as Desktop' {
+        Mock Get-CimInstance { if ($ClassName -eq 'Win32_SystemEnclosure') { [pscustomobject]@{ ChassisTypes = [uint16[]]@(3) } } }
+
+        $c = (Get-ComputerInventory).Computer
+
+        $c.ChassisCategory | Should -Be 'Desktop'
+        $c.ChassisTypeName | Should -Be 'Desktop'
+        @($c.ChassisTypes) | Should -Be @(3)
+    }
+
+    It 'classifies type 10 (Notebook) as Laptop' {
+        Mock Get-CimInstance { if ($ClassName -eq 'Win32_SystemEnclosure') { [pscustomobject]@{ ChassisTypes = [uint16[]]@(10) } } }
+
+        (Get-ComputerInventory).Computer.ChassisCategory | Should -Be 'Laptop'
+    }
+
+    It 'classifies type 13 (All in One) as Desktop' {
+        Mock Get-CimInstance { if ($ClassName -eq 'Win32_SystemEnclosure') { [pscustomobject]@{ ChassisTypes = [uint16[]]@(13) } } }
+
+        (Get-ComputerInventory).Computer.ChassisCategory | Should -Be 'Desktop'
+    }
+
+    It 'prefers Laptop when SMBIOS lists several types and one is portable' {
+        Mock Get-CimInstance { if ($ClassName -eq 'Win32_SystemEnclosure') { [pscustomobject]@{ ChassisTypes = [uint16[]]@(1, 9) } } }
+
+        (Get-ComputerInventory).Computer.ChassisCategory | Should -Be 'Laptop'
+    }
+
+    It 'reports Desconocido for the generic type 2 / Other and does not guess' {
+        Mock Get-CimInstance { if ($ClassName -eq 'Win32_SystemEnclosure') { [pscustomobject]@{ ChassisTypes = [uint16[]]@(2) } } }
+
+        (Get-ComputerInventory).Computer.ChassisCategory | Should -Be 'Desconocido'
+    }
+
+    It 'degrades to Desconocido (no throw, StrictMode) when Win32_SystemEnclosure is unavailable' {
+        Mock Get-CimInstance { throw 'Not Found' }
+
+        { Get-ComputerInventory } | Should -Not -Throw
+        (Get-ComputerInventory).Computer.ChassisCategory | Should -Be 'Desconocido'
+        (Get-ComputerInventory).Computer.ChassisTypeName | Should -BeNullOrEmpty
+    }
+}

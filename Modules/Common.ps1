@@ -176,6 +176,49 @@ function Get-MemoryTypeName {
     return "Desconocido ($value)"
 }
 
+function Get-MemoryFormFactorName {
+    # Win32_PhysicalMemory.FormFactor (SMBIOS Type 17 form factor). Only the
+    # two values the institution needs to tell apart (desktop DIMM vs laptop
+    # SO-DIMM) plus the legacy ones are named; 0/missing is "Desconocido"
+    # because many OEM SMBIOS tables leave it unset.
+    param([AllowNull()][object]$FormFactor)
+
+    $names = @{ 7 = "SIMM"; 8 = "DIMM"; 9 = "RIMM"; 12 = "SODIMM"; 13 = "SRIMM"; 15 = "FB-DIMM" }
+
+    if ($null -eq $FormFactor) { return "Desconocido" }
+    $value = [int]$FormFactor
+    if ($names.ContainsKey($value)) { return $names[$value] }
+    return "Desconocido"
+}
+
+function Get-ChassisTypeInfo {
+    # Classifies Win32_SystemEnclosure.ChassisTypes (SMBIOS Type 3, may list
+    # several values). Portable codes win over desktop ones when both appear,
+    # because docking-station/laptop firmware often lists "Other" first.
+    # Generic codes (1 Other, 2 Unknown) are never guessed into a category.
+    param([AllowNull()][object]$ChassisTypes)
+
+    $laptop = @{ 8 = "Portable"; 9 = "Laptop"; 10 = "Notebook"; 11 = "Hand Held"; 14 = "Sub Notebook"; 30 = "Tablet"; 31 = "Convertible"; 32 = "Detachable" }
+    $desktop = @{ 3 = "Desktop"; 4 = "Low Profile Desktop"; 5 = "Pizza Box"; 6 = "Mini Tower"; 7 = "Tower"; 13 = "All in One"; 15 = "Space-saving"; 16 = "Lunch Box"; 23 = "Rack Mount"; 24 = "Sealed-case PC"; 35 = "Mini PC"; 36 = "Stick PC" }
+
+    $codes = @()
+    if ($null -ne $ChassisTypes) {
+        $codes = @($ChassisTypes | Where-Object { $null -ne $_ } | ForEach-Object { [int]$_ })
+    }
+
+    foreach ($code in $codes) {
+        if ($laptop.ContainsKey($code)) {
+            return [ordered]@{ Codes = $codes; Name = $laptop[$code]; Category = "Laptop" }
+        }
+    }
+    foreach ($code in $codes) {
+        if ($desktop.ContainsKey($code)) {
+            return [ordered]@{ Codes = $codes; Name = $desktop[$code]; Category = "Desktop" }
+        }
+    }
+    return [ordered]@{ Codes = $codes; Name = $null; Category = "Desconocido" }
+}
+
 function Get-SystemSlotUsageName {
     param([AllowNull()][object]$CurrentUsage)
 

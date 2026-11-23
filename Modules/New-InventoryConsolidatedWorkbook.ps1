@@ -203,8 +203,17 @@ function ConvertTo-InventoryWorkbookRow {
             Select-Object -Unique
     )
 
-    $diskDetailed = @($storage.Detailed)
-    $diskTypeSource = if ($diskDetailed.Count -gt 0) { $diskDetailed } else { @($storage.Physical) }
+    # Removable media (USB sticks, SD cards) are never an installed disk: the
+    # collector pendrive used to surface as a bogus "USB" / "HDD/USB" type.
+    # Detailed (Get-PhysicalDisk) is the primary source and carries BusType;
+    # Physical (Win32_DiskDrive) is the fallback and only has InterfaceType.
+    $removableBus = '^(USB|SD|MMC)$'
+    $diskDetailed = @($storage.Detailed | Where-Object { $null -ne $_ -and (Get-SafeString $_.BusType) -notmatch $removableBus })
+    $diskTypeSource = if (@($storage.Detailed).Count -gt 0) {
+        $diskDetailed
+    } else {
+        @($storage.Physical | Where-Object { $null -ne $_ -and (Get-SafeString $_.InterfaceType) -notmatch $removableBus })
+    }
     $diskTypes = @(
         $diskTypeSource |
             ForEach-Object { Get-InventoryDiskTypeLabel -DetailedDisk $_ } |

@@ -4,6 +4,10 @@
 
     $modules = @(
         $modulesRaw | ForEach-Object {
+            # PSObject lookup (not $_.FormFactor): stays StrictMode-safe if a
+            # provider omits the property.
+            $formFactorProp = $_.PSObject.Properties['FormFactor']
+            $formFactor = if ($null -ne $formFactorProp) { $formFactorProp.Value } else { $null }
             [ordered]@{
                 BankLabel          = Get-SafeString $_.BankLabel
                 DeviceLocator      = Get-SafeString $_.DeviceLocator
@@ -14,6 +18,8 @@
                 SpeedMHz           = $_.Speed
                 ConfiguredSpeedMHz = $_.ConfiguredClockSpeed
                 MemoryTypeName     = Get-MemoryTypeName $_.SMBIOSMemoryType
+                FormFactor         = $formFactor
+                FormFactorName     = Get-MemoryFormFactorName $formFactor
             }
         }
     )

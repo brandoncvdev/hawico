@@ -1,4 +1,4 @@
-BeforeAll {
+﻿BeforeAll {
     . "$PSScriptRoot/../Modules/Common.ps1"
     . "$PSScriptRoot/../Modules/Get-MemoryInfo.ps1"
     if (-not (Get-Command Get-CimInstance -ErrorAction SilentlyContinue)) {
@@ -91,5 +91,41 @@ Describe 'Get-MemoryInventory' {
             { Get-MemoryInventory } | Should -Not -Throw
             (Get-MemoryInventory).Upgrade.AvailableSlots | Should -Be 0
         }
+    }
+}
+
+Describe 'Get-MemoryInventory form factor' {
+    BeforeEach {
+        Mock Get-CimInstance {
+            if ($ClassName -eq 'Win32_PhysicalMemoryArray') {
+                [pscustomobject]@{ MemoryDevices = 2; MaxCapacityEx = 33554432; MaxCapacity = 0 }
+            }
+            else {
+                [pscustomobject]@{ DeviceLocator = 'DIMM1'; Capacity = 8589934592; SMBIOSMemoryType = 26; FormFactor = 12 }
+                [pscustomobject]@{ DeviceLocator = 'DIMM2'; Capacity = 8589934592; SMBIOSMemoryType = 26; FormFactor = 8 }
+                [pscustomobject]@{ DeviceLocator = 'DIMM3'; Capacity = 8589934592; SMBIOSMemoryType = 26; FormFactor = 0 }
+                [pscustomobject]@{ DeviceLocator = 'DIMM4'; Capacity = 8589934592; SMBIOSMemoryType = 26 }
+            }
+        }
+    }
+
+    It 'maps SMBIOS FormFactor 12 to SODIMM and 8 to DIMM per module' {
+        $modules = @((Get-MemoryInventory).Modules)
+
+        $modules[0].FormFactorName | Should -Be 'SODIMM'
+        $modules[1].FormFactorName | Should -Be 'DIMM'
+    }
+
+    It 'keeps the raw FormFactor code next to the name' {
+        $modules = @((Get-MemoryInventory).Modules)
+
+        $modules[0].FormFactor | Should -Be 12
+    }
+
+    It 'reports Desconocido for code 0 and for a missing FormFactor, never throwing' {
+        $modules = @((Get-MemoryInventory).Modules)
+
+        $modules[2].FormFactorName | Should -Be 'Desconocido'
+        $modules[3].FormFactorName | Should -Be 'Desconocido'
     }
 }
