@@ -16,7 +16,8 @@
 ### Fixed
 
 - Consolidado.xlsx `TIPO DISCO` no longer counts USB/SD/MMC devices (such as
-  the collector pendrive) as installed disks.
+  the collector pendrive) as installed disks, and `DISCO (GB)` no longer sums
+  their capacity.
 
 ## v0.5.0
 
