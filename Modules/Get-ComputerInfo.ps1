@@ -26,6 +26,8 @@ function Get-ComputerInventory {
     $operatingSystem = (Get-CimDataSafe -ClassName "Win32_OperatingSystem") | Select-Object -First 1
     $bios = (Get-CimDataSafe -ClassName "Win32_BIOS") | Select-Object -First 1
     $baseBoard = (Get-CimDataSafe -ClassName "Win32_BaseBoard") | Select-Object -First 1
+    $enclosure = (Get-CimDataSafe -ClassName "Win32_SystemEnclosure") | Select-Object -First 1
+    $chassis = Get-ChassisTypeInfo (Get-ComputerCimProperty $enclosure 'ChassisTypes')
 
     return [ordered]@{
         Computer = [ordered]@{
@@ -38,6 +40,9 @@ function Get-ComputerInventory {
             Domain            = Get-SafeString (Get-ComputerCimProperty $computerSystem 'Domain')
             PartOfDomain      = Get-ComputerCimProperty $computerSystem 'PartOfDomain'
             TotalMemoryGB     = Convert-BytesToGB (Get-ComputerCimProperty $computerSystem 'TotalPhysicalMemory')
+            ChassisTypes      = $chassis.Codes
+            ChassisTypeName   = $chassis.Name
+            ChassisCategory   = $chassis.Category
         }
         OperatingSystem = [ordered]@{
             Caption          = Get-SafeString (Get-ComputerCimProperty $operatingSystem 'Caption')

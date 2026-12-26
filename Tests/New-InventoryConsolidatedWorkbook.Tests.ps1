@@ -868,4 +868,70 @@ Describe 'Export-InventoryConsolidatedWorkbook' -Skip:(-not (Get-Module -ListAva
         $firstRun.Count | Should -Be 1
         $secondRun.Count | Should -Be 2
     }
+    It 'does not let a USB or SD device leak into TIPO DISCO (the collector pendrive)' {
+        $record = New-FixtureRecord `
+            -StorageDetailed @(
+                [PSCustomObject]@{ FriendlyName = 'Disk1'; MediaType = 'HDD'; BusType = 'SATA'; SizeGB = 500 }
+                [PSCustomObject]@{ FriendlyName = 'Kingston DataTraveler'; MediaType = 'Unspecified'; BusType = 'USB'; SizeGB = 29 }
+                [PSCustomObject]@{ FriendlyName = 'SD Card'; MediaType = 'Unspecified'; BusType = 'SD'; SizeGB = 32 }
+            )
+
+        $row = ConvertTo-InventoryWorkbookRow -Record $record
+
+        $row.'TIPO DISCO' | Should -Be 'HDD'
+    }
+
+    It 'leaves TIPO DISCO null when the only detailed device is USB' {
+        $record = New-FixtureRecord `
+            -StorageDetailed @(
+                [PSCustomObject]@{ FriendlyName = 'Pendrive'; MediaType = 'Unspecified'; BusType = 'USB'; SizeGB = 29 }
+            )
+
+        (ConvertTo-InventoryWorkbookRow -Record $record).'TIPO DISCO' | Should -BeNullOrEmpty
+    }
+
+    It 'also drops USB disks on the Physical fallback (no Detailed), using InterfaceType' {
+        $record = New-FixtureRecord `
+            -StorageDetailed @() `
+            -StoragePhysical @(
+                [PSCustomObject]@{ Model = 'WDC WD10EZEX'; SizeGB = 931.51; InterfaceType = 'IDE'; MediaType = 'Fixed hard disk media' }
+                [PSCustomObject]@{ Model = 'Kingston DataTraveler'; SizeGB = 29; InterfaceType = 'USB'; MediaType = 'Removable Media' }
+            )
+
+        $row = ConvertTo-InventoryWorkbookRow -Record $record
+
+        $row.'TIPO DISCO' | Should -Not -Match 'USB|Removable'
+    }
+    It 'excludes a USB pendrive from DISCO (GB) when Win32_DiskDrive reports InterfaceType USB' {
+        $record = New-FixtureRecord `
+            -StoragePhysical @(
+                [PSCustomObject]@{ Model = 'WDC WD10EZEX'; SizeGB = 931.51; InterfaceType = 'IDE'; SerialNumber = 'AAA' }
+                [PSCustomObject]@{ Model = 'Kingston DataTraveler'; SizeGB = 29; InterfaceType = 'USB'; SerialNumber = 'BBB' }
+            )
+
+        (ConvertTo-InventoryWorkbookRow -Record $record).'DISCO (GB)' | Should -Be 931.51
+    }
+
+    It 'excludes a disk whose serial matches a USB/SD entry in Detailed even if InterfaceType says SCSI' {
+        $record = New-FixtureRecord `
+            -StoragePhysical @(
+                [PSCustomObject]@{ Model = 'Samsung SSD'; SizeGB = 476.94; InterfaceType = 'SCSI'; SerialNumber = 'AAA' }
+                [PSCustomObject]@{ Model = 'Generic Flash'; SizeGB = 32; InterfaceType = 'SCSI'; SerialNumber = 'BBB' }
+            ) `
+            -StorageDetailed @(
+                [PSCustomObject]@{ FriendlyName = 'Samsung SSD'; MediaType = 'SSD'; BusType = 'SATA'; SizeGB = 476.94; SerialNumber = 'AAA' }
+                [PSCustomObject]@{ FriendlyName = 'Generic Flash'; MediaType = 'Unspecified'; BusType = 'USB'; SizeGB = 32; SerialNumber = 'BBB' }
+            )
+
+        (ConvertTo-InventoryWorkbookRow -Record $record).'DISCO (GB)' | Should -Be 476.94
+    }
+
+    It 'leaves DISCO (GB) null when the only physical disk is removable' {
+        $record = New-FixtureRecord `
+            -StoragePhysical @(
+                [PSCustomObject]@{ Model = 'Pendrive'; SizeGB = 29; InterfaceType = 'USB'; SerialNumber = 'BBB' }
+            )
+
+        (ConvertTo-InventoryWorkbookRow -Record $record).'DISCO (GB)' | Should -BeNullOrEmpty
+    }
 }

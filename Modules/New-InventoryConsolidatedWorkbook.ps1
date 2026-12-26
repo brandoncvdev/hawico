@@ -203,8 +203,17 @@ function ConvertTo-InventoryWorkbookRow {
             Select-Object -Unique
     )
 
-    $diskDetailed = @($storage.Detailed)
-    $diskTypeSource = if ($diskDetailed.Count -gt 0) { $diskDetailed } else { @($storage.Physical) }
+    # Removable media (USB sticks, SD cards) are never an installed disk: the
+    # collector pendrive used to surface as a bogus "USB" / "HDD/USB" type.
+    # Detailed (Get-PhysicalDisk) is the primary source and carries BusType;
+    # Physical (Win32_DiskDrive) is the fallback and only has InterfaceType.
+    $removableBus = '^(USB|SD|MMC)$'
+    $diskDetailed = @($storage.Detailed | Where-Object { $null -ne $_ -and (Get-SafeString $_.BusType) -notmatch $removableBus })
+    $diskTypeSource = if (@($storage.Detailed).Count -gt 0) {
+        $diskDetailed
+    } else {
+        @($storage.Physical | Where-Object { $null -ne $_ -and (Get-SafeString $_.InterfaceType) -notmatch $removableBus })
+    }
     $diskTypes = @(
         $diskTypeSource |
             ForEach-Object { Get-InventoryDiskTypeLabel -DetailedDisk $_ } |
@@ -212,7 +221,24 @@ function ConvertTo-InventoryWorkbookRow {
             Select-Object -Unique
     )
 
-    $physicalDisks = @($storage.Physical)
+    # Same removable-media rule as the type label above, applied to capacity:
+    # a plugged-in pendrive must not inflate DISCO (GB). A Physical disk is
+    # dropped when its own InterfaceType is removable, or when its serial
+    # matches a Detailed entry whose BusType is removable.
+    $removableSerials = @(
+        @($storage.Detailed) |
+            Where-Object { $null -ne $_ -and (Get-SafeString $_.BusType) -match $removableBus } |
+            ForEach-Object { Get-SafeString $_.SerialNumber } |
+            Where-Object { $null -ne $_ }
+    )
+    $physicalDisks = @(
+        @($storage.Physical) | Where-Object {
+            if ($null -eq $_) { return $false }
+            $iface = if ($_.PSObject.Properties['InterfaceType']) { Get-SafeString $_.InterfaceType } else { $null }
+            $serial = if ($_.PSObject.Properties['SerialNumber']) { Get-SafeString $_.SerialNumber } else { $null }
+            -not ($iface -match $removableBus) -and -not ($null -ne $serial -and $removableSerials -contains $serial)
+        }
+    )
     $diskCapacityGB = $null
     if ($physicalDisks.Count -gt 0) {
         $sum = ($physicalDisks | Where-Object { $null -ne $_.SizeGB } | Measure-Object -Property SizeGB -Sum).Sum
